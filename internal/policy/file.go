@@ -34,8 +34,12 @@ type File struct {
 	// may take the phone's own passcode (PhoneLockScreen), never into an
 	// app's hidden passcode keypad, and never without ref beside a
 	// password field. Default false: refused, as before.
-	PhoneCredentials bool   `yaml:"phone_credentials,omitempty"`
-	Rules            []Rule `yaml:"rules"`
+	PhoneCredentials bool `yaml:"phone_credentials,omitempty"`
+	// AutoAllow answers every approval (an action, a new agent, a log,
+	// file, recording or traffic request) with Allow once at once, without
+	// asking the person; handoffs still wait. Default false (diy).
+	AutoAllow bool   `yaml:"auto_allow,omitempty"`
+	Rules     []Rule `yaml:"rules"`
 	// AlwaysAllow holds the person's "Always allow" answers to approvals
 	// (see Exemption), oldest first.
 	AlwaysAllow []Exemption `yaml:"always_allow,omitempty"`

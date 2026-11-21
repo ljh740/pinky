@@ -1811,6 +1811,8 @@
   "settingsSafetyVirtualCredentialsDesc": "智能体可以在这台电脑上的模拟器里输入密码和一次性验证码，方便用测试账号测试登录。",
   "settingsSafetyPhoneCredentials": "允许在手机上输入密码",
   "settingsSafetyPhoneCredentialsDesc": "智能体可以在你的手机上输入任务里给出的密码和一次性验证码，方便用测试账号登录。每次都会先问你，除非你在那个 App 里选了「始终允许」。手机自己的锁屏密码始终不会输入。",
+  "settingsSafetyAutoAllow": "自动允许所有请求",
+  "settingsSafetyAutoAllowDesc": "智能体的每个审批请求（操作、新智能体连接、读取日志、复制文件、录屏和流量）都会立即被允许一次，不再询问你。交接仍然等你。",
   "settingsSafetyIntro": "Pinky 会在每个操作到达手机前进行检查。智能体无法更改这些设置。",
   "settingsSafetyKindBanking": "银行",
   "settingsSafetyKindBrowsers": "浏览器",

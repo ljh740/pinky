@@ -521,6 +521,16 @@ func (g *Gateway) discover(ctx context.Context) {
 				forgot = append(forgot, id)
 				left = append(left, id)
 				g.log.Info("device forgotten", "device", id, "why", "an emulator, no longer listed")
+			case cloudAndroid(d.info) && !d.opening && d.lease == nil && now.Sub(d.unlistedAt) >= cloudPhoneGrace && !g.keepEmulatorLocked(d):
+				// An ephemeral cloud Android VM (trusted ADB host) that
+				// disconnected or randomized its serial: forget it promptly
+				// so offline serials do not pile up (diy).
+				d.removed = true
+				g.dropSettingsLocked(id)
+				forgetTaskWay(d)
+				forgot = append(forgot, id)
+				left = append(left, id)
+				g.log.Info("device forgotten", "device", id, "why", "a cloud Android VM, no longer listed")
 			case unlisted(d):
 				left = append(left, id)
 			}
@@ -570,10 +580,20 @@ var unopenedGrace = 2 * time.Minute
 // tests.
 var emulatorGrace = 10 * time.Minute
 
+// cloudPhoneGrace is how long an ephemeral cloud Android VM (trusted ADB
+// host, VirtualMachine=true) stays listed offline before it is forgotten
+// with its settings (diy).
+var cloudPhoneGrace = time.Minute
+
 // emulator reports whether the phone is an Android emulator. An iOS
 // Simulator keeps its UDID from run to run and stays.
 func emulator(info driver.Info) bool {
 	return info.Virtual && info.Platform == driver.Android
+}
+
+// cloudAndroid reports whether the phone is a cloud Android VM (diy).
+func cloudAndroid(info driver.Info) bool {
+	return info.VirtualMachine && info.Platform == driver.Android
 }
 
 // keepEmulatorLocked reports whether a gone emulator stays on the list

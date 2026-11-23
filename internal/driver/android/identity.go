@@ -463,7 +463,7 @@ func (s *identity) apply(ctx context.Context, entries []adb.DeviceEntry, infos [
 	}
 	wg.Wait()
 	for i, e := range entries {
-		if props[i] == nil || e.State != adb.StateDevice || trusted(e) {
+		if props[i] == nil || e.State != adb.StateDevice || s.p.isTrusted(e) {
 			continue
 		}
 		wg.Go(func() {
@@ -539,7 +539,7 @@ func (s *identity) passes(serial, want string) bool {
 	if !ok || e.State != adb.StateDevice {
 		return false
 	}
-	if trusted(e) {
+	if s.p.isTrusted(e) {
 		return true
 	}
 	st, live := s.watch.stamp(serial)
@@ -563,7 +563,7 @@ func (s *identity) checkNow(ctx context.Context, serial, want string) error {
 	if e.State != adb.StateDevice {
 		return fmt.Errorf("adb: device %q is %s: %w", serial, e.State, adb.ErrDeviceOffline)
 	}
-	if trusted(e) {
+	if s.p.isTrusted(e) {
 		return nil
 	}
 	pr, err := s.p.deviceProps(ctx, e)
@@ -780,7 +780,7 @@ func (p *Provider) TrustPhone(ctx context.Context, id string) error {
 		if err != nil || p.phoneID(e, pr) != id {
 			continue
 		}
-		if pick == nil || trusted(e) && !trusted(*pick) || viaTailnet(pick.Serial) && !viaTailnet(e.Serial) {
+		if pick == nil || p.isTrusted(e) && !p.isTrusted(*pick) || viaTailnet(pick.Serial) && !viaTailnet(e.Serial) {
 			pick = &e
 		}
 	}
@@ -798,7 +798,7 @@ func (p *Provider) TrustPhone(ctx context.Context, id string) error {
 // trustConn marks the phone at a connection the person made in Pinky:
 // they typed its address.
 func (p *Provider) trustConn(ctx context.Context, e adb.DeviceEntry) {
-	if p.ids == nil || trusted(e) {
+	if p.ids == nil || p.isTrusted(e) {
 		return
 	}
 	pr, err := p.deviceProps(ctx, e)
@@ -820,7 +820,7 @@ func (p *Provider) trustConn(ctx context.Context, e adb.DeviceEntry) {
 // anything on the network that names itself after the phone. One that
 // goes elsewhere waits for the person, as any phone found on Wi-Fi.
 func (p *Provider) trustPaired(ctx context.Context, e adb.DeviceEntry, guid, host string) {
-	if p.ids == nil || trusted(e) {
+	if p.ids == nil || p.isTrusted(e) {
 		return
 	}
 	at := serialHost(e.Serial)

@@ -83,6 +83,10 @@ type Config struct {
 	// IdentityFile keeps the phones' marks for VerifyWiFi; "" keeps them
 	// in memory only.
 	IdentityFile string
+	// TrustedHost, when set, reports whether a remote ADB host (such as a
+	// LAN cloud-phone box) is trusted without VerifyWiFi confirmation and
+	// marked as a VirtualMachine (diy).
+	TrustedHost func(host string) bool
 
 	// StartServer, when set, starts an adb server when List finds none
 	// (cmd/pinky passes adb.StartServerWith): at once the first time, and
@@ -215,12 +219,15 @@ type Provider struct {
 	// letIn holds the adb serials of the connections to the phones the
 	// person added in Pinky while it is limited.
 	letIn map[string]bool
+	// trustedHost reports whether a remote ADB host is trusted without
+	// VerifyWiFi confirmation (diy). Guarded by mu.
+	trustedHost func(host string) bool
 }
 
 // NewProvider returns a provider with the given configuration.
 func NewProvider(cfg Config) *Provider {
 	cfg.defaults()
-	p := &Provider{cfg: cfg, props: map[string]deviceProps{}, usbNodes: systemUSBNodes, avd: newAVDLauncher(), dial: dialOwn}
+	p := &Provider{cfg: cfg, props: map[string]deviceProps{}, usbNodes: systemUSBNodes, avd: newAVDLauncher(), dial: dialOwn, trustedHost: cfg.TrustedHost}
 	if cfg.ReconnectWiFi {
 		p.wifi = newReconnector(p)
 	}
@@ -231,6 +238,31 @@ func NewProvider(cfg Config) *Provider {
 		p.ids = newIdentity(p)
 	}
 	return p
+}
+
+// SetTrustedHost updates the predicate for trusted remote ADB hosts (diy).
+func (p *Provider) SetTrustedHost(fn func(host string) bool) {
+	p.mu.Lock()
+	p.trustedHost = fn
+	p.mu.Unlock()
+}
+
+func (p *Provider) isTrustedHost(e adb.DeviceEntry) bool {
+	if p == nil || !e.Wireless() {
+		return false
+	}
+	p.mu.Lock()
+	fn := p.trustedHost
+	p.mu.Unlock()
+	if fn == nil {
+		return false
+	}
+	h := serialHost(e.Serial)
+	return h != "" && fn(h)
+}
+
+func (p *Provider) isTrusted(e adb.DeviceEntry) bool {
+	return trusted(e) || p.isTrustedHost(e)
 }
 
 // Platform implements driver.Provider.
@@ -292,6 +324,9 @@ func (p *Provider) List(ctx context.Context) ([]driver.Info, error) {
 	var wg sync.WaitGroup
 	for i, e := range entries {
 		infos[i] = infoFromEntry(e)
+		if p.isTrustedHost(e) {
+			infos[i].VirtualMachine = true
+		}
 		if e.State != adb.StateDevice {
 			continue
 		}
@@ -701,6 +736,9 @@ func (p *Provider) OpenDevice(ctx context.Context, id string) (*Device, error) {
 	var refused error // why a connection over the network was passed over
 	for _, e := range entries {
 		info := infoFromEntry(e)
+		if p.isTrustedHost(e) {
+			info.VirtualMachine = true
+		}
 		var pr deviceProps
 		if info.State == driver.StateOnline {
 			if pr, err = p.deviceProps(ctx, e); err != nil {
@@ -714,7 +752,7 @@ func (p *Provider) OpenDevice(ctx context.Context, id string) (*Device, error) {
 		if e.Serial != id && p.phoneID(e, pr) != id {
 			continue
 		}
-		if p.ids != nil && info.State == driver.StateOnline && !trusted(e) {
+		if p.ids != nil && info.State == driver.StateOnline && !p.isTrusted(e) {
 			// Over the network: only the phone Pinky set up (identity.go).
 			v, err := p.ids.verify(ctx, e, p.phoneID(e, pr))
 			if err != nil || v != idSame {
@@ -740,7 +778,7 @@ func (p *Provider) OpenDevice(ctx context.Context, id string) (*Device, error) {
 	info := *best
 	info.ID = bestEntry.Serial // the device talks to adb by its serial
 	cfg := p.cfg
-	if p.ids != nil && !trusted(bestEntry) {
+	if p.ids != nil && !p.isTrusted(bestEntry) {
 		// Each request checks first that the connection is still the
 		// phone: adb may make it again to another device (identity.go).
 		ids := p.ids

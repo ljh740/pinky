@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"net"
 	"slices"
 	"sort"
 	"strings"
@@ -226,6 +227,29 @@ func (e *Engine) SetAutoAllow(on bool) error {
 	}
 	e.file.AutoAllow = on
 	return e.saveRulesLocked()
+}
+
+// TrustedADBHost reports whether host is listed in trusted_adb_hosts (diy).
+func (e *Engine) TrustedADBHost(host string) bool {
+	host = strings.TrimSpace(host)
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	if host == "" {
+		return false
+	}
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	for _, h := range e.file.TrustedADBHosts {
+		entry := strings.TrimSpace(h)
+		if eh, _, err := net.SplitHostPort(entry); err == nil {
+			entry = eh
+		}
+		if entry != "" && strings.EqualFold(entry, host) {
+			return true
+		}
+	}
+	return false
 }
 
 // CredentialTypingAllowed reports whether the credentials rule is lifted

@@ -117,6 +117,7 @@ func newAndroidProvider(log *slog.Logger) (driver.Provider, error) {
 		// on it, so that a device on the network cannot pose as it.
 		VerifyWiFi:   true,
 		IdentityFile: idFile,
+		TrustedHost:  trustedADBHostEnv,
 		Logf: func(format string, args ...any) {
 			log.Debug(fmt.Sprintf(format, args...), "platform", "android")
 		},
@@ -217,6 +218,39 @@ func onlyDevices() map[string]bool {
 	return only
 }
 
+// trustedHostSetter is implemented by the Android provider to accept a
+// dynamic trusted-host predicate backed by rules.yaml (diy).
+type trustedHostSetter interface {
+	SetTrustedHost(func(host string) bool)
+}
+
+// trustedADBHostEnv checks the comma-separated PINKY_TRUSTED_ADB_HOSTS env var (diy).
+func trustedADBHostEnv(host string) bool {
+	v := strings.TrimSpace(os.Getenv("PINKY_TRUSTED_ADB_HOSTS"))
+	if v == "" || host == "" {
+		return false
+	}
+	for _, h := range strings.Split(v, ",") {
+		if strings.EqualFold(strings.TrimSpace(h), host) {
+			return true
+		}
+	}
+	return false
+}
+
+// wireTrustedADBHosts connects rules.yaml's trusted_adb_hosts (unioned with
+// PINKY_TRUSTED_ADB_HOSTS) to any Android provider (diy).
+func wireTrustedADBHosts(providers []driver.Provider, match func(host string) bool) {
+	combined := func(host string) bool {
+		return trustedADBHostEnv(host) || (match != nil && match(host))
+	}
+	for _, p := range providers {
+		if s, ok := p.(trustedHostSetter); ok {
+			s.SetTrustedHost(combined)
+		}
+	}
+}
+
 // onlyProvider hides every device not in only. It is used as a pointer,
 // since the gateway compares providers.
 type onlyProvider struct {
@@ -224,6 +258,12 @@ type onlyProvider struct {
 
 	mu   sync.Mutex
 	only map[string]bool
+}
+
+func (p *onlyProvider) SetTrustedHost(fn func(host string) bool) {
+	if s, ok := p.Provider.(trustedHostSetter); ok {
+		s.SetTrustedHost(fn)
+	}
 }
 
 // VirtualPhones, StartVirtual and StopVirtual pass the provider's virtual

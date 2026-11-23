@@ -775,3 +775,74 @@ func TestTrustedConnections(t *testing.T) {
 		}
 	}
 }
+
+func TestTrustedHostCloudPhone(t *testing.T) {
+	srv := startMarkServer(t)
+	cloudAddr := "10.0.0.29:5001"
+	phone1 := newMarkPhone("CLOUD0001")
+	untrusted := newMarkPhone("OTHER0001")
+	srv.set(func() {
+		srv.conns = []*markConn{
+			{serial: cloudAddr, transport: "1", phone: phone1},
+			{serial: markAddr, transport: "2", phone: untrusted},
+		}
+	})
+	file := filepath.Join(t.TempDir(), "phone-identities.json")
+	p := NewProvider(Config{
+		Client:       &adb.Client{Addr: srv.ln.Addr().String()},
+		VerifyWiFi:   true,
+		IdentityFile: file,
+		TrustedHost:  func(host string) bool { return host == "10.0.0.29" },
+		Logf:         t.Logf,
+	})
+	p.usbNodes = nil
+
+	infos, err := p.List(context.Background())
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	byID := map[string]driver.Info{}
+	for _, in := range infos {
+		byID[in.ID] = in
+	}
+	gotCloud, ok := byID["CLOUD0001"]
+	if !ok {
+		t.Fatalf("cloud phone not listed: %+v", infos)
+	}
+	if gotCloud.State != driver.StateOnline || !gotCloud.VirtualMachine || gotCloud.Virtual {
+		t.Fatalf("cloud phone = %+v, want StateOnline + VirtualMachine=true + Virtual=false", gotCloud)
+	}
+	gotOther, ok := byID["OTHER0001"]
+	if !ok || gotOther.State != driver.StateNeedsSetup || gotOther.Setup != driver.SetupConfirmWiFi {
+		t.Fatalf("untrusted LAN phone = %+v, want SetupConfirmWiFi", gotOther)
+	}
+	dev, err := p.OpenDevice(context.Background(), "CLOUD0001")
+	if err != nil {
+		t.Fatalf("OpenDevice(CLOUD0001): %v", err)
+	}
+	dev.Close()
+
+	// Simulate device fingerprint randomization (new ro.serialno on same slot port).
+	srv.set(func() {
+		srv.conns[0] = &markConn{serial: cloudAddr, transport: "3", phone: newMarkPhone("CLOUD0002")}
+	})
+	infos, err = p.List(context.Background())
+	if err != nil {
+		t.Fatalf("List after randomize: %v", err)
+	}
+	found := false
+	for _, in := range infos {
+		if in.ID == "CLOUD0002" {
+			found = true
+			if in.State != driver.StateOnline || !in.VirtualMachine {
+				t.Fatalf("randomized cloud phone = %+v, want StateOnline + VirtualMachine", in)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("CLOUD0002 not found after randomize: %+v", infos)
+	}
+	if _, err := os.Stat(file); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expected no identity mark file for ephemeral cloud phone, stat err = %v", err)
+	}
+}

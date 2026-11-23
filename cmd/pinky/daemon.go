@@ -206,6 +206,7 @@ func startGateway(c gatewayConfig) (*runningGateway, error) {
 		dataDir = filepath.Join(dirs.Data, "fake")
 	} else {
 		providers = realProviders(log)
+		wireTrustedADBHosts(providers, pol.TrustedADBHost)
 		if len(providers) == 0 {
 			log.Warn("no device provider could start (adb server, usbmuxd); start an iOS Simulator or Android emulator from the app's Add phone, or use --fake to try Pinky with fake phones")
 		}

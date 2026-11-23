@@ -38,8 +38,12 @@ type File struct {
 	// AutoAllow answers every approval (an action, a new agent, a log,
 	// file, recording or traffic request) with Allow once at once, without
 	// asking the person; handoffs still wait. Default false (diy).
-	AutoAllow bool   `yaml:"auto_allow,omitempty"`
-	Rules     []Rule `yaml:"rules"`
+	AutoAllow bool `yaml:"auto_allow,omitempty"`
+	// TrustedADBHosts lists LAN hosts (IP or hostname, e.g. "10.0.0.29")
+	// whose Android cloud phones Pinky trusts over ADB without Wi-Fi
+	// confirmation and treats as ephemeral virtual machines (diy).
+	TrustedADBHosts []string `yaml:"trusted_adb_hosts,omitempty"`
+	Rules           []Rule   `yaml:"rules"`
 	// AlwaysAllow holds the person's "Always allow" answers to approvals
 	// (see Exemption), oldest first.
 	AlwaysAllow []Exemption `yaml:"always_allow,omitempty"`
